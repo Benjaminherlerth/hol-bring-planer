@@ -13,7 +13,6 @@
     <nav>
       <button class="primary" id="nav-home">Start</button>
       <button id="nav-rides">Fahrten</button>
-      <button id="nav-drivers">Fahrer</button>
       <button id="nav-plan">Planung</button>
       <button id="nav-help">Hilfe</button>
     </nav>
@@ -25,11 +24,6 @@
         <div class="card" id="open-rides">
           <h2>Fahrten</h2>
           <p>Erfassen, filtern, importieren und exportieren.</p>
-          <button class="primary">Öffnen</button>
-        </div>
-        <div class="card" id="open-drivers">
-          <h2>Fahrer</h2>
-          <p>Fahrer und Ressourcen verwalten.</p>
           <button class="primary">Öffnen</button>
         </div>
         <div class="card" id="open-plan">
@@ -75,7 +69,7 @@
         <thead>
           <tr>
             <th>Datum</th>
-            <th>Zeit</th>
+            <th>Zielzeit</th>
             <th>Abholung</th>
             <th>Ziel</th>
             <th>Kontakt</th>
@@ -91,32 +85,12 @@
       </table>
     </section>
 
-    <section id="drivers-view" class="view">
-      <header class="view-header">
-        <h2>Fahrer</h2>
-        <div class="actions"><button id="btn-new-driver" class="primary">Neu</button></div>
-      </header>
-      <table class="list" id="drivers-table">
-        <thead>
-          <tr>
-            <th>Name</th>
-            <th>Startadresse</th>
-            <th>Arbeitszeit</th>
-            <th>Max Std</th>
-            <th>Pause</th>
-            <th>FS-Klassen</th>
-            <th></th>
-          </tr>
-        </thead>
-        <tbody></tbody>
-      </table>
-    </section>
-
     <section id="plan-view" class="view">
       <header class="view-header">
         <h2>Planung</h2>
         <div class="actions">
           <label>Tag <input type="date" id="plan-date" /></label>
+          <label>Fahrer heute <input type="number" id="driver-count" min="1" max="12" step="1" /></label>
           <button id="btn-plan" class="primary">Plan berechnen</button>
           <button id="btn-share">Teilen</button>
           <button id="btn-report">CSV Export</button>
@@ -135,8 +109,8 @@
     <section id="help-view" class="view">
       <h2>Kurzanleitung</h2>
       <ol>
-        <li>Fahrten anlegen.</li>
-        <li>Fahrer anlegen.</li>
+        <li>Fahrten mit Zielzeit anlegen.</li>
+        <li>Fahreranzahl für den Tag festlegen.</li>
         <li>„Plan berechnen“ klicken.</li>
       </ol>
       <details>
@@ -161,8 +135,7 @@
       <h3 id="ride-modal-title">Fahrt</h3>
       <div class="grid2">
         <label>Datum <input type="date" name="datum" required /></label>
-        <label>Zeit von <input type="time" name="zeit_von" /></label>
-        <label>Zeit bis <input type="time" name="zeit_bis" /></label>
+        <label>Ankunftszeit <input type="time" name="ankunftszeit" required /></label>
         <label>Priorität
           <select name="prioritaet">
             <option>normal</option>
@@ -170,8 +143,14 @@
             <option>kritisch</option>
           </select>
         </label>
-        <label>Abholadresse <input name="abhol_adresse" required /></label>
-        <label>Zieladresse <input name="ziel_adresse" required /></label>
+        <label>Abholadresse
+          <input name="abhol_adresse" list="ride-abhol-suggestions" autocomplete="off" required />
+          <datalist id="ride-abhol-suggestions"></datalist>
+        </label>
+        <label>Zieladresse
+          <input name="ziel_adresse" list="ride-ziel-suggestions" autocomplete="off" required />
+          <datalist id="ride-ziel-suggestions"></datalist>
+        </label>
         <label>Kontaktname <input name="kontakt_name" /></label>
         <label>Telefon <input name="kontakt_tel" /></label>
         <label>Zweck <input name="zweck" /></label>
@@ -187,28 +166,15 @@
           </select>
         </label>
       </div>
-      <menu>
-        <button value="cancel">Abbrechen</button>
-        <button class="primary" id="ride-save">Speichern</button>
-      </menu>
-    </form>
-  </dialog>
-
-  <dialog id="driver-modal">
-    <form method="dialog" id="driver-form">
-      <h3>Fahrer</h3>
-      <div class="grid2">
-        <label>Name <input name="name" required /></label>
-        <label>Startadresse <input name="start_adresse" placeholder="z. B. Zum Wolfsgraben 13, Hünfeld" /></label>
-        <label>Arbeitszeit von <input type="time" name="arbeitszeit_von" value="08:00" /></label>
-        <label>Arbeitszeit bis <input type="time" name="arbeitszeit_bis" value="17:00" /></label>
-        <label>Max Stunden pro Tag <input type="number" name="max_stunden" value="8" min="1" max="12" /></label>
-        <label>Pause Minuten <input type="number" name="pause_minuten" value="30" min="0" max="90" /></label>
-        <label>Führerscheine <input name="fuehrerscheine" placeholder="B, BE, ..." /></label>
+      <input type="hidden" name="lat_lng_abhol" />
+      <input type="hidden" name="lat_lng_ziel" />
+      <div class="metrics">
+        <strong>Fahrstrecke</strong>
+        <div id="ride-distance-readout">Bitte Adressen eingeben.</div>
       </div>
       <menu>
         <button value="cancel">Abbrechen</button>
-        <button class="primary" id="driver-save">Speichern</button>
+        <button class="primary" id="ride-save">Speichern</button>
       </menu>
     </form>
   </dialog>

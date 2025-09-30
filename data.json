@@ -3,8 +3,7 @@
     {
       "id": "ride_demo_1",
       "datum": "2025-10-06",
-      "zeit_von": "09:00",
-      "zeit_bis": "10:00",
+      "ankunftszeit": "09:30",
       "abhol_adresse": "Zum Wolfsgraben 13, 36088 Hünfeld",
       "ziel_adresse": "Fulda Bahnhof, Fulda",
       "lat_lng_abhol": null,
@@ -22,8 +21,7 @@
     {
       "id": "ride_demo_2",
       "datum": "2025-10-06",
-      "zeit_von": "10:00",
-      "zeit_bis": "11:00",
+      "ankunftszeit": "11:00",
       "abhol_adresse": "Fuldaerstraße 8, 36088 Hünfeld",
       "ziel_adresse": "Klinikum Fulda, Fulda",
       "lat_lng_abhol": null,
@@ -41,8 +39,7 @@
     {
       "id": "ride_demo_3",
       "datum": "2025-10-06",
-      "zeit_von": "11:00",
-      "zeit_bis": "12:30",
+      "ankunftszeit": "13:00",
       "abhol_adresse": "Kunde: Peters, Mackenrodtstr. 4, 36041 Fulda",
       "ziel_adresse": "Zum Wolfsgraben 13, 36088 Hünfeld",
       "lat_lng_abhol": null,
@@ -60,8 +57,7 @@
     {
       "id": "ride_demo_4",
       "datum": "2025-10-07",
-      "zeit_von": "09:30",
-      "zeit_bis": "10:30",
+      "ankunftszeit": "10:15",
       "abhol_adresse": "Eichenzell Bahnhof",
       "ziel_adresse": "Fuldaerstraße 8, 36088 Hünfeld",
       "lat_lng_abhol": null,
@@ -77,30 +73,7 @@
       "wiederholung": ""
     }
   ],
-  "drivers": [
-    {
-      "id": "drv_demo_1",
-      "name": "Alex",
-      "start_adresse": "Zum Wolfsgraben 13, 36088 Hünfeld",
-      "lat_lng_start": null,
-      "arbeitszeit_von": "08:00",
-      "arbeitszeit_bis": "17:00",
-      "max_stunden": 8,
-      "pause_minuten": 30,
-      "fuehrerscheine": "B"
-    },
-    {
-      "id": "drv_demo_2",
-      "name": "Mia",
-      "start_adresse": "Fuldaerstraße 8, 36088 Hünfeld",
-      "lat_lng_start": null,
-      "arbeitszeit_von": "08:00",
-      "arbeitszeit_bis": "17:00",
-      "max_stunden": 8,
-      "pause_minuten": 30,
-      "fuehrerscheine": "B"
-    }
-  ],
+  "drivers": [],
   "assignments": [],
   "standorte": [
     {
