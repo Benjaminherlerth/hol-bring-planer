@@ -170,8 +170,14 @@
             <option>kritisch</option>
           </select>
         </label>
-        <label>Abholadresse <input name="abhol_adresse" required /></label>
-        <label>Zieladresse <input name="ziel_adresse" required /></label>
+        <label>Abholadresse
+          <input name="abhol_adresse" list="ride-abhol-suggestions" autocomplete="off" required />
+          <datalist id="ride-abhol-suggestions"></datalist>
+        </label>
+        <label>Zieladresse
+          <input name="ziel_adresse" list="ride-ziel-suggestions" autocomplete="off" required />
+          <datalist id="ride-ziel-suggestions"></datalist>
+        </label>
         <label>Kontaktname <input name="kontakt_name" /></label>
         <label>Telefon <input name="kontakt_tel" /></label>
         <label>Zweck <input name="zweck" /></label>
@@ -187,6 +193,8 @@
           </select>
         </label>
       </div>
+      <input type="hidden" name="lat_lng_abhol" />
+      <input type="hidden" name="lat_lng_ziel" />
       <menu>
         <button value="cancel">Abbrechen</button>
         <button class="primary" id="ride-save">Speichern</button>
@@ -199,13 +207,17 @@
       <h3>Fahrer</h3>
       <div class="grid2">
         <label>Name <input name="name" required /></label>
-        <label>Startadresse <input name="start_adresse" placeholder="z. B. Zum Wolfsgraben 13, Hünfeld" /></label>
+        <label>Startadresse
+          <input name="start_adresse" list="driver-start-suggestions" placeholder="z. B. Zum Wolfsgraben 13, Hünfeld" autocomplete="off" required />
+          <datalist id="driver-start-suggestions"></datalist>
+        </label>
         <label>Arbeitszeit von <input type="time" name="arbeitszeit_von" value="08:00" /></label>
         <label>Arbeitszeit bis <input type="time" name="arbeitszeit_bis" value="17:00" /></label>
         <label>Max Stunden pro Tag <input type="number" name="max_stunden" value="8" min="1" max="12" /></label>
         <label>Pause Minuten <input type="number" name="pause_minuten" value="30" min="0" max="90" /></label>
         <label>Führerscheine <input name="fuehrerscheine" placeholder="B, BE, ..." /></label>
       </div>
+      <input type="hidden" name="lat_lng_start" />
       <menu>
         <button value="cancel">Abbrechen</button>
         <button class="primary" id="driver-save">Speichern</button>
