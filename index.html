@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Hol- & Bring Planer</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <h1>Hol- & Bring Planer</h1>
+    <nav>
+      <button class="primary" id="nav-home">Start</button>
+      <button id="nav-rides">Fahrten</button>
+      <button id="nav-drivers">Fahrer</button>
+      <button id="nav-plan">Planung</button>
+      <button id="nav-help">Hilfe</button>
+    </nav>
+  </header>
+
+  <main id="app">
+    <section id="home-view" class="view active">
+      <div class="cards">
+        <div class="card" id="open-rides">
+          <h2>Fahrten</h2>
+          <p>Erfassen, filtern, importieren und exportieren.</p>
+          <button class="primary">Öffnen</button>
+        </div>
+        <div class="card" id="open-drivers">
+          <h2>Fahrer</h2>
+          <p>Fahrer und Ressourcen verwalten.</p>
+          <button class="primary">Öffnen</button>
+        </div>
+        <div class="card" id="open-plan">
+          <h2>Planung</h2>
+          <p>Tag auswählen, Plan berechnen und teilen.</p>
+          <button class="primary">Öffnen</button>
+        </div>
+      </div>
+      <div class="note"><strong>Hinweis:</strong> Diese App speichert Daten lokal. Über "Export" kannst du eine JSON-Sicherung erstellen.</div>
+    </section>
+
+    <section id="rides-view" class="view">
+      <header class="view-header">
+        <h2>Fahrten</h2>
+        <div class="actions">
+          <button id="btn-new-ride" class="primary">Neu</button>
+          <button id="btn-import">Import</button>
+          <button id="btn-export">Export</button>
+          <input id="ride-search" placeholder="Suche Kunde, Adresse, Fahrzeug..." />
+        </div>
+      </header>
+      <div class="filters">
+        <label>Datum <input type="date" id="ride-date-filter" /></label>
+        <label>Status
+          <select id="ride-status-filter">
+            <option value="">alle</option>
+            <option>geplant</option>
+            <option>unterwegs</option>
+            <option>erledigt</option>
+            <option>problem</option>
+          </select>
+        </label>
+        <label>Standort
+          <select id="ride-location-filter">
+            <option value="">alle</option>
+            <option>Hünfeld Wolfsgraben</option>
+            <option>Hünfeld Fuldaerstraße</option>
+            <option>sonstige</option>
+          </select>
+        </label>
+      </div>
+      <table class="list" id="rides-table">
+        <thead>
+          <tr>
+            <th>Datum</th>
+            <th>Zeit</th>
+            <th>Abholung</th>
+            <th>Ziel</th>
+            <th>Kontakt</th>
+            <th>Zweck</th>
+            <th>Fahrzeug</th>
+            <th>Prio</th>
+            <th>Hin/Rück</th>
+            <th>Status</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section id="drivers-view" class="view">
+      <header class="view-header">
+        <h2>Fahrer</h2>
+        <div class="actions"><button id="btn-new-driver" class="primary">Neu</button></div>
+      </header>
+      <table class="list" id="drivers-table">
+        <thead>
+          <tr>
+            <th>Name</th>
+            <th>Startadresse</th>
+            <th>Arbeitszeit</th>
+            <th>Max Std</th>
+            <th>Pause</th>
+            <th>FS-Klassen</th>
+            <th></th>
+          </tr>
+        </thead>
+        <tbody></tbody>
+      </table>
+    </section>
+
+    <section id="plan-view" class="view">
+      <header class="view-header">
+        <h2>Planung</h2>
+        <div class="actions">
+          <label>Tag <input type="date" id="plan-date" /></label>
+          <button id="btn-plan" class="primary">Plan berechnen</button>
+          <button id="btn-share">Teilen</button>
+          <button id="btn-report">CSV Export</button>
+        </div>
+      </header>
+      <div class="plan-layout">
+        <div id="map"></div>
+        <div id="plan-tabs">
+          <div class="tabs-header" id="driver-tabs"></div>
+          <div class="tabs-body" id="driver-plans"></div>
+        </div>
+      </div>
+      <div id="plan-notes" class="note"></div>
+    </section>
+
+    <section id="help-view" class="view">
+      <h2>Kurzanleitung</h2>
+      <ol>
+        <li>Fahrten anlegen.</li>
+        <li>Fahrer anlegen.</li>
+        <li>„Plan berechnen“ klicken.</li>
+      </ol>
+      <details>
+        <summary>API-Konfiguration</summary>
+        <label>Map Tiles URL <input id="cfg-tiles" placeholder="leer = OSM Standard" /></label>
+        <label>Map Attribution <input id="cfg-attrib" placeholder="© OpenStreetMap contributors" /></label>
+        <label>Geocoding Provider
+          <select id="cfg-geocoder">
+            <option value="nominatim">Nominatim (kostenlos)</option>
+            <option value="mapbox">Mapbox (Key nötig)</option>
+          </select>
+        </label>
+        <label>Mapbox Key <input id="cfg-mapbox" /></label>
+        <button id="cfg-save">Einstellungen speichern</button>
+      </details>
+    </section>
+  </main>
+
+  <!-- Modals -->
+  <dialog id="ride-modal">
+    <form method="dialog" id="ride-form">
+      <h3 id="ride-modal-title">Fahrt</h3>
+      <div class="grid2">
+        <label>Datum <input type="date" name="datum" required /></label>
+        <label>Zeit von <input type="time" name="zeit_von" /></label>
+        <label>Zeit bis <input type="time" name="zeit_bis" /></label>
+        <label>Priorität
+          <select name="prioritaet">
+            <option>normal</option>
+            <option>hoch</option>
+            <option>kritisch</option>
+          </select>
+        </label>
+        <label>Abholadresse <input name="abhol_adresse" required /></label>
+        <label>Zieladresse <input name="ziel_adresse" required /></label>
+        <label>Kontaktname <input name="kontakt_name" /></label>
+        <label>Telefon <input name="kontakt_tel" /></label>
+        <label>Zweck <input name="zweck" /></label>
+        <label>Fahrzeug <input name="fahrzeug" /></label>
+        <label><input type="checkbox" name="hin_und_rueck" /> Hin- und Rückfahrt</label>
+        <label>Notiz <input name="notiz" /></label>
+        <label>Status
+          <select name="status">
+            <option>geplant</option>
+            <option>unterwegs</option>
+            <option>erledigt</option>
+            <option>problem</option>
+          </select>
+        </label>
+      </div>
+      <menu>
+        <button value="cancel">Abbrechen</button>
+        <button class="primary" id="ride-save">Speichern</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <dialog id="driver-modal">
+    <form method="dialog" id="driver-form">
+      <h3>Fahrer</h3>
+      <div class="grid2">
+        <label>Name <input name="name" required /></label>
+        <label>Startadresse <input name="start_adresse" placeholder="z. B. Zum Wolfsgraben 13, Hünfeld" /></label>
+        <label>Arbeitszeit von <input type="time" name="arbeitszeit_von" value="08:00" /></label>
+        <label>Arbeitszeit bis <input type="time" name="arbeitszeit_bis" value="17:00" /></label>
+        <label>Max Stunden pro Tag <input type="number" name="max_stunden" value="8" min="1" max="12" /></label>
+        <label>Pause Minuten <input type="number" name="pause_minuten" value="30" min="0" max="90" /></label>
+        <label>Führerscheine <input name="fuehrerscheine" placeholder="B, BE, ..." /></label>
+      </div>
+      <menu>
+        <button value="cancel">Abbrechen</button>
+        <button class="primary" id="driver-save">Speichern</button>
+      </menu>
+    </form>
+  </dialog>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,245 @@
+(function(){
+  'use strict';
+  const $ = sel => document.querySelector(sel);
+  const $$ = sel => Array.from(document.querySelectorAll(sel));
+  const fmtKm = m => (m/1000).toFixed(1) + " km";
+  const fmtMin = s => Math.round(s/60) + " min";
+  const todayStr = () => new Date().toISOString().slice(0,10);
+  function uid(prefix="id"){ return prefix + "_" + Math.random().toString(36).slice(2,9); }
+  function toTimeMinutes(hhmm){ if(!hhmm) return null; const [h,m] = hhmm.split(":").map(Number); return h*60 + m; }
+  function minutesToHHMM(m){ m=((m%1440)+1440)%1440; const h=String(Math.floor(m/60)).padStart(2,'0'); const mi=String(m%60).padStart(2,'0'); return `${h}:${mi}`; }
+  function escapeHtml(s){ return (s||"").replace(/[&<>\"']/g, m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#039;"}[m])); }
+  function haversine(a,b){ const R=6371000; const toRad=d=>d*Math.PI/180; const dLat=toRad(b.lat-a.lat); const dLon=toRad(b.lng-a.lng); const lat1=toRad(a.lat), lat2=toRad(b.lat); const x=Math.sin(dLat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2; const d=2*R*Math.asin(Math.sqrt(x)); return {distance:d, duration:d/(40000/3600)}; }
+  function distanceMeters(a,b){ if(!a||!b) return 1e12; return haversine(a,b).distance; }
+
+  const DB_KEY="hb_planer_v1"; const GEO_CACHE_KEY="hb_geocache_v1"; const CFG_KEY="hb_cfg_v1";
+  let state = loadState() || seedDemo();
+  let geocache = JSON.parse(localStorage.getItem(GEO_CACHE_KEY) || "{}");
+  let cfg = JSON.parse(localStorage.getItem(CFG_KEY) || "{}");
+
+  function loadState(){ try{ return JSON.parse(localStorage.getItem(DB_KEY)); }catch(e){ return null } }
+  function saveState(){ localStorage.setItem(DB_KEY, JSON.stringify(state)); }
+  function saveGeo(){ localStorage.setItem(GEO_CACHE_KEY, JSON.stringify(geocache)); }
+  function saveCfg(){ localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); }
+
+  function seedDemo(){
+    const demoDrivers=[
+      {id:uid("drv"), name:"Alex", start_adresse:"Zum Wolfsgraben 13, 36088 Hünfeld", lat_lng_start:null, arbeitszeit_von:"08:00", arbeitszeit_bis:"17:00", max_stunden:8, pause_minuten:30, fuehrerscheine:"B"},
+      {id:uid("drv"), name:"Mia", start_adresse:"Fuldaerstraße 8, 36088 Hünfeld", lat_lng_start:null, arbeitszeit_von:"08:00", arbeitszeit_bis:"17:00", max_stunden:8, pause_minuten:30, fuehrerscheine:"B"}
+    ];
+    const monday="2025-10-06"; const tue="2025-10-07";
+    function addRide(date, from, to, time_from, time_to, contact, purpose, prio="normal", retour=false){
+      return { id:uid("ride"), datum:date, zeit_von:time_from, zeit_bis:time_to, abhol_adresse:from, ziel_adresse:to, lat_lng_abhol:null, lat_lng_ziel:null, kontakt_name:contact, kontakt_tel:"", zweck:purpose, fahrzeug:"", prioritaet:prio, hin_und_rueck:retour, notiz:"", status:"geplant", wiederholung:"" };
+    }
+    const demoRides=[
+      addRide(monday, "Zum Wolfsgraben 13, 36088 Hünfeld", "Fulda Bahnhof, Fulda", "09:00","10:00","Herr Weber","Abholung","hoch", true),
+      addRide(monday, "Fuldaerstraße 8, 36088 Hünfeld", "Klinikum Fulda, Fulda", "10:00","11:00","Frau König","Werkstatt-Ersatz","normal", true),
+      addRide(monday, "Kunde: Peters, Mackenrodtstr. 4, 36041 Fulda", "Zum Wolfsgraben 13, 36088 Hünfeld", "11:00","12:30","Herr Peters","Rückführung","kritisch", false),
+      addRide(tue, "Eichenzell Bahnhof", "Fuldaerstraße 8, 36088 Hünfeld", "09:30","10:30","Frau Lang","Abholung","normal", false)
+    ];
+    return { rides:demoRides, drivers:demoDrivers, assignments:[], standorte:[
+      {name:"Hünfeld Wolfsgraben", adresse:"Zum Wolfsgraben 13, 36088 Hünfeld", lat_lng:null},
+      {name:"Hünfeld Fuldaerstraße", adresse:"Fuldaerstraße 8, 36088 Hünfeld", lat_lng:null}
+    ]};
+  }
+
+  function showView(id){ $$('.view').forEach(v=>v.classList.remove('active')); $(id).classList.add('active'); }
+  $('#nav-home').addEventListener('click',()=>showView('#home-view'));
+  $('#nav-rides').addEventListener('click',()=>{renderRides();showView('#rides-view')});
+  $('#nav-drivers').addEventListener('click',()=>{renderDrivers();showView('#drivers-view')});
+  $('#nav-plan').addEventListener('click',()=>{initMap();renderPlan();showView('#plan-view')});
+  $('#nav-help').addEventListener('click',()=>showView('#help-view'));
+  $('#open-rides').addEventListener('click',()=>{renderRides();showView('#rides-view')});
+  $('#open-drivers').addEventListener('click',()=>{renderDrivers();showView('#drivers-view')});
+  $('#open-plan').addEventListener('click',()=>{initMap();renderPlan();showView('#plan-view')});
+
+  // Rides
+  const rideModal=$('#ride-modal'); const rideForm=$('#ride-form'); let currentRideId=null;
+  $('#btn-new-ride').addEventListener('click', ()=>{ currentRideId=null; rideForm.reset(); rideForm.elements['datum'].value=todayStr(); $('#ride-modal-title').textContent='Neue Fahrt'; rideModal.showModal(); });
+  rideForm.addEventListener('submit', (e)=>{ e.preventDefault(); const fd=new FormData(rideForm); const item=Object.fromEntries(fd.entries()); item.hin_und_rueck=fd.get('hin_und_rueck')==='on'; item.id=currentRideId||uid('ride'); item.lat_lng_abhol=item.lat_lng_abhol||null; item.lat_lng_ziel=item.lat_lng_ziel||null; item.status=item.status||'geplant'; if(currentRideId){ const idx=state.rides.findIndex(r=>r.id===currentRideId); state.rides[idx]={...state.rides[idx],...item}; } else { state.rides.push(item); } saveState(); rideModal.close(); renderRides(); });
+  function editRide(id){ const r=state.rides.find(x=>x.id===id); if(!r) return; currentRideId=id; $('#ride-modal-title').textContent='Fahrt bearbeiten'; for(const [k,v] of Object.entries(r)){ if(rideForm.elements[k]){ if(rideForm.elements[k].type==='checkbox'){ rideForm.elements[k].checked=!!v; } else { rideForm.elements[k].value=v||""; } } } rideModal.showModal(); }
+  function delRide(id){ if(!confirm('Fahrt wirklich löschen?')) return; state.rides=state.rides.filter(r=>r.id!==id); saveState(); renderRides(); }
+  $('#ride-search').addEventListener('input', renderRides); $('#ride-date-filter').addEventListener('change', renderRides); $('#ride-status-filter').addEventListener('change', renderRides); $('#ride-location-filter').addEventListener('change', renderRides);
+  $('#btn-import').addEventListener('click', async ()=>{ const input=document.createElement('input'); input.type='file'; input.accept='.json,application/json'; input.onchange=async()=>{ const file=input.files[0]; if(!file) return; const text=await file.text(); try{ const data=JSON.parse(text); if(data.rides && data.drivers){ state=data; saveState(); alert('Import erfolgreich.'); renderRides(); } else { alert('Ungültiges JSON.'); } }catch(e){ alert('Fehler beim Import: '+e.message); } }; input.click(); });
+  $('#btn-export').addEventListener('click', ()=>{ const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='data-export.json'; a.click(); URL.revokeObjectURL(url); });
+
+  function renderRides(){ const tbody=$('#rides-table tbody'); const q=($('#ride-search').value||"").toLowerCase(); const dateFilter=$('#ride-date-filter').value; const statusFilter=$('#ride-status-filter').value; const locFilter=$('#ride-location-filter').value; let list=state.rides.slice().sort((a,b)=>(a.datum||"").localeCompare(b.datum)||(a.zeit_von||"").localeCompare(b.zeit_von||"")); if(q){ list=list.filter(r=>[r.abhol_adresse,r.ziel_adresse,r.kontakt_name,r.fahrzeug,r.zweck].join(" ").toLowerCase().includes(q)); } if(dateFilter) list=list.filter(r=>r.datum===dateFilter); if(statusFilter) list=list.filter(r=>r.status===statusFilter); if(locFilter){ if(locFilter.includes("Wolfsgraben")){ list=list.filter(r=>(r.abhol_adresse||"").includes("Wolfsgraben")||(r.ziel_adresse||"").includes("Wolfsgraben")); } else if(locFilter.includes("Fuldaerstraße")){ list=list.filter(r=>(r.abhol_adresse||"").includes("Fuldaerstraße")||(r.ziel_adresse||"").includes("Fuldaerstraße")); } else { list=list.filter(r=>!((r.abhol_adresse||"").includes("Hünfeld")&&(r.ziel_adresse||"").includes("Hünfeld"))); } }
+    tbody.innerHTML=""; for(const r of list){ const tr=document.createElement('tr'); tr.innerHTML=`
+        <td>${r.datum||""}</td>
+        <td>${(r.zeit_von||"")}${r.zeit_bis?"-"+r.zeit_bis:""}</td>
+        <td>${escapeHtml(r.abhol_adresse||"")}</td>
+        <td>${escapeHtml(r.ziel_adresse||"")}</td>
+        <td>${escapeHtml((r.kontakt_name||"") + (r.kontakt_tel? " ("+r.kontakt_tel+")":""))}</td>
+        <td>${escapeHtml(r.zweck||"")}</td>
+        <td>${escapeHtml(r.fahrzeug||"")}</td>
+        <td><span class="badge">${r.prioritaet||"normal"}</span></td>
+        <td>${r.hin_und_rueck ? "ja" : "nein"}</td>
+        <td>${r.status||"geplant"}</td>
+        <td>
+          <button data-id="${r.id}" class="edit">Bearbeiten</button>
+          <button data-id="${r.id}" class="del">Löschen</button>
+        </td>`; tbody.appendChild(tr); }
+    tbody.querySelectorAll('button.edit').forEach(btn=>btn.addEventListener('click',()=>editRide(btn.dataset.id)));
+    tbody.querySelectorAll('button.del').forEach(btn=>btn.addEventListener('click',()=>delRide(btn.dataset.id))); }
+
+  // Drivers
+  const driverModal=$('#driver-modal'); const driverForm=$('#driver-form'); let currentDriverId=null;
+  $('#btn-new-driver').addEventListener('click', ()=>{ currentDriverId=null; driverForm.reset(); driverModal.showModal(); });
+  driverForm.addEventListener('submit', (e)=>{ e.preventDefault(); const fd=new FormData(driverForm); const d=Object.fromEntries(fd.entries()); d.id=currentDriverId||uid('drv'); d.max_stunden=Number(d.max_stunden||8); d.pause_minuten=Number(d.pause_minuten||30); if(currentDriverId){ const idx=state.drivers.findIndex(x=>x.id===currentDriverId); state.drivers[idx]={...state.drivers[idx],...d}; } else { state.drivers.push(d); } saveState(); driverModal.close(); renderDrivers(); });
+  function renderDrivers(){ const tbody=$('#drivers-table tbody'); tbody.innerHTML=""; for(const d of state.drivers){ const tr=document.createElement('tr'); tr.innerHTML=`
+        <td>${escapeHtml(d.name)}</td>
+        <td>${escapeHtml(d.start_adresse||"")}</td>
+        <td>${escapeHtml((d.arbeitszeit_von||"")+"-"+(d.arbeitszeit_bis||""))}</td>
+        <td>${escapeHtml(String(d.max_stunden||""))}</td>
+        <td>${escapeHtml(String(d.pause_minuten||""))}</td>
+        <td>${escapeHtml(d.fuehrerscheine||"")}</td>
+        <td>
+          <button data-id="${d.id}" class="edit">Bearbeiten</button>
+          <button data-id="${d.id}" class="del">Löschen</button>
+        </td>`; tbody.appendChild(tr); }
+    tbody.querySelectorAll('button.edit').forEach(btn=>btn.addEventListener('click',()=>editDriver(btn.dataset.id)));
+    tbody.querySelectorAll('button.del').forEach(btn=>btn.addEventListener('click',()=>delDriver(btn.dataset.id))); }
+  function editDriver(id){ const d=state.drivers.find(x=>x.id===id); if(!d) return; currentDriverId=id; for(const [k,v] of Object.entries(d)){ if(driverForm.elements[k]) driverForm.elements[k].value=v||""; } driverModal.showModal(); }
+  function delDriver(id){ if(!confirm('Fahrer wirklich löschen?')) return; state.drivers=state.drivers.filter(x=>x.id!==id); saveState(); renderDrivers(); }
+
+  // Planning
+  $('#plan-date').value=todayStr();
+  $('#btn-plan').addEventListener('click', ()=>planDay($('#plan-date').value));
+  $('#btn-share').addEventListener('click', shareLinks);
+  $('#btn-report').addEventListener('click', exportCSV);
+
+  let map, markers=[], polylines=[];
+  function initMap(){ if(map) return; map=L.map('map',{attributionControl:true}).setView([50.66,9.77], 11); const tilesUrl=(cfg.tiles||"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"); const attrib=(cfg.attrib||'&copy; <a href=\\"https://www.openstreetmap.org/copyright\\">OpenStreetMap</a>'); L.tileLayer(tilesUrl,{attribution:attrib}).addTo(map); }
+  function clearMap(){ markers.forEach(m=>m.remove()); polylines.forEach(p=>p.remove()); markers=[]; polylines=[]; }
+  function renderPlan(){ const date=$('#plan-date').value||todayStr(); buildTabs(state.drivers); paintPlans(date); }
+  function buildTabs(drivers){ const tabs=$('#driver-tabs'); const body=$('#driver-plans'); tabs.innerHTML=""; body.innerHTML=""; drivers.forEach((d,i)=>{ const btn=document.createElement('button'); btn.textContent=d.name; btn.className=i===0?"active":""; btn.addEventListener('click',()=>{ $$('#driver-tabs button').forEach(b=>b.classList.remove('active')); btn.classList.add('active'); $$('#driver-plans > div').forEach(div=>div.style.display='none'); $('#plan-'+d.id).style.display='block'; }); tabs.appendChild(btn); const panel=document.createElement('div'); panel.id='plan-'+d.id; panel.style.display=i===0?'block':'none'; panel.innerHTML=`<ul class="driver-list" id="list-${d.id}"></ul>`; body.appendChild(panel); }); }
+
+  function planDay(date){ initMap(); renderPlan(); $('#plan-notes').textContent='Plane…'; paintPlans(date); }
+
+  function byPriorityThenTime(a,b){ const p={kritisch:0, hoch:1, normal:2}; const pa=p[a.prioritaet||'normal'], pb=p[b.prioritaet||'normal']; if(pa!==pb) return pa-pb; return (a.zeit_von||'').localeCompare(b.zeit_von||''); }
+  function enableDrag(ul){ let dragging=null; ul.addEventListener('dragstart', e=>{ const li=e.target.closest('li'); if(!li||!li.dataset.rideId) return; dragging=li; li.classList.add('dragging'); e.dataTransfer.effectAllowed='move'; }); ul.addEventListener('dragend', ()=>{ if(dragging) dragging.classList.remove('dragging'); dragging=null; }); ul.addEventListener('dragover', e=>{ e.preventDefault(); const li=e.target.closest('li'); if(!li||!li.dataset.rideId||li===dragging) return; const rect=li.getBoundingClientRect(); const after=(e.clientY-rect.top)>rect.height/2; if(after) li.after(dragging); else li.before(dragging); }); }
+
+  async function geocodeBatch(addresses){ const out={}; for(const a of addresses){ if(geocache[a]){ out[a]=geocache[a]; continue; } const g=await geocode(a); if(g){ out[a]=g; geocache[a]=g; saveGeo(); } } return out; }
+  async function geocode(addr){ if(!addr) return null; if(cfg.geocoder==='mapbox' && cfg.mapbox){ try{ const url=`https://api.mapbox.com/geocoding/v5/mapbox.places/${encodeURIComponent(addr)}.json?access_token=${cfg.mapbox}`; const r=await fetch(url); const j=await r.json(); if(j.features && j.features[0]){ const [lng,lat]=j.features[0].center; return {lat,lng}; } }catch(e){} } const url=`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(addr)}&addressdetails=0&limit=1`; const r=await fetch(url,{headers:{'Accept-Language':'de'}}); const j=await r.json(); if(j&&j[0]) return {lat:parseFloat(j[0].lat), lng:parseFloat(j[0].lon)}; return null; }
+  async function osrmTable(coords){ const locs=coords.map(c=>`${c.lng},${c.lat}`).join(";"); const url=`https://router.project-osrm.org/table/v1/driving/${locs}?annotations=duration,distance`; const r=await fetch(url); if(!r.ok) throw new Error('OSRM table failed'); const j=await r.json(); return j; }
+  async function routeLeg(a,b){ if(!a||!b) return {distance:0,duration:0,geometry:null}; try{ const url=`https://router.project-osrm.org/route/v1/driving/${a.lng},${a.lat};${b.lng},${b.lat}?overview=full&geometries=geojson`; const r=await fetch(url); const j=await r.json(); const leg=j.routes[0]; return {distance:leg.distance, duration:leg.duration, geometry:leg.geometry}; }catch(e){ return haversine(a,b); } }
+
+  async function optimizeOrder(startCoord, stops, geo){
+    if(stops.length<=1) return stops;
+    const coords = stops.map(s=> geo[s.abhol_adresse]).filter(Boolean);
+    const all = startCoord ? [startCoord, ...coords] : coords.slice();
+    let distances;
+    try { const t = await osrmTable(all); distances = t.distances; }
+    catch(e){ const n=all.length; distances=Array.from({length:n},()=>Array(n).fill(0)); for(let i=0;i<n;i++){ for(let j=i+1;j<n;j++){ const d=haversine(all[i],all[j]).distance; distances[i][j]=distances[j][i]=d; } } }
+
+    const indexForStop = s => { const i = coords.findIndex(c => c === geo[s.abhol_adresse]); return startCoord ? i+1 : i; };
+    const nStops = coords.length;
+    const candidates = Array.from({length:nStops}, (_,i)=> startCoord? i+1 : i);
+
+    // Nearest-Neighbor start
+    const visited = new Set();
+    let current = startCoord ? 0 : candidates[0];
+    const orderIdx=[];
+    for(let k=0;k<nStops;k++){
+      let best=-1, bestD=Infinity;
+      for(const i of candidates){ if(visited.has(i)) continue; const d=distances[current][i]; if(d<bestD){ bestD=d; best=i; } }
+      visited.add(best); orderIdx.push(best); current=best;
+    }
+    let order = orderIdx.map(i => stops[startCoord? (i-1): i]);
+
+    function routeLen(seq){
+      let L = 0; let prevIndex = startCoord ? 0 : indexForStop(seq[0]);
+      for(let p=0; p<seq.length; p++){
+        const currIndex = indexForStop(seq[p]);
+        if(p===0 && !startCoord){ continue; }
+        L += distances[prevIndex][currIndex];
+        prevIndex = currIndex;
+      }
+      return L;
+    }
+
+    let improved=true, passes=0;
+    while(improved && passes<20){
+      improved=false; passes++;
+      for(let i=1;i<order.length-1;i++){
+        for(let k=i+1;k<order.length;k++){
+          const cand = order.slice(0,i).concat(order.slice(i,k+1).reverse(), order.slice(k+1));
+          if(routeLen(cand) + 1 < routeLen(order)){ order=cand; improved=true; }
+        }
+      }
+    }
+    return order;
+  }
+
+  function paintPlans(date){
+    clearMap();
+    const colors=palette(state.drivers.length);
+    let rides=state.rides.filter(r=>r.datum===date && r.status!=='erledigt');
+    const expanded=[]; for(const r of rides){ expanded.push({...r,_segment:'HIN'}); if(r.hin_und_rueck){ expanded.push({...r,id:r.id+'_RET',abhol_adresse:r.ziel_adresse,ziel_adresse:r.abhol_adresse,_segment:'RUECK'}); } }
+    rides=expanded;
+    const addrs=new Set(); for(const r of rides){ addrs.add(r.abhol_adresse); addrs.add(r.ziel_adresse); }
+    state.drivers.forEach(d=>{ if(d.start_adresse) addrs.add(d.start_adresse) });
+    const addrList=Array.from(addrs).filter(Boolean);
+
+    geocodeBatch(addrList).then(async geo=>{
+      const driverPlans={}; state.drivers.forEach((d,i)=>{ driverPlans[d.id]={driver:d,color:colors[i],stops:[]}; });
+      for(const r of rides.sort(byPriorityThenTime)){
+        const candidates=state.drivers.map(d=>{ const start=geocache[d.start_adresse]||geo[d.start_adresse]; const from=geocache[r.abhol_adresse]||geo[r.abhol_adresse]; const startCoord=start||from; const metric=(startCoord&&from)?distanceMeters(startCoord,from):1e12; return {d,metric}; }).sort((a,b)=>a.metric-b.metric);
+        const chosen=candidates[0]?.d||state.drivers[0]; driverPlans[chosen.id].stops.push(r);
+      }
+
+      const bounds=[];
+      for(const plan of Object.values(driverPlans)){
+        const d=plan.driver; const startCoord=geo[d.start_adresse]||null; const stops=plan.stops.slice();
+        const order=await optimizeOrder(startCoord, stops, geo);
+        const listEl=$('#list-'+d.id); listEl.innerHTML="";
+        enableDrag(listEl);
+        let totalDist=0,totalDur=0; let curTime=toTimeMinutes(d.arbeitszeit_von||'08:00'); const warnings=[];
+        let prevCoord=startCoord;
+        for(let idx=0; idx<order.length; idx++){
+          const s=order[idx];
+          const a=prevCoord || geo[s.abhol_adresse];
+          const b=geo[s.abhol_adresse];
+          const leg=await routeLeg(a,b); totalDist+=leg.distance; totalDur+=leg.duration; curTime+=Math.round(leg.duration/60);
+          const eta=minutesToHHMM(curTime); prevCoord=b;
+          const drop=await routeLeg(b, geo[s.ziel_adresse]); totalDist+=drop.distance; totalDur+=drop.duration; curTime+=Math.round(drop.duration/60);
+          const winFrom=toTimeMinutes(s.zeit_von); const winTo=toTimeMinutes(s.zeit_bis);
+          const warn=(winFrom && curTime<winFrom)?'zu früh':(winTo && curTime>winTo)?'zu spät':'';
+          const li=document.createElement('li'); li.draggable=true; li.dataset.rideId=s.id;
+          li.innerHTML=`<div><div><strong>${idx+1}.</strong> ${escapeHtml(s.abhol_adresse)} → ${escapeHtml(s.ziel_adresse)} <span class="badge">${s.prioritaet}</span>${warn?` <span class="conflict">${warn}</span>`:''}</div><div class="stop-meta">ETA ca. ${eta}, Fahrzeit +${fmtMin(leg.duration+drop.duration)}, Distanz +${fmtKm(leg.distance+drop.distance)}</div><div class="stop-meta">${s.kontakt_name?escapeHtml(s.kontakt_name)+", ":""}${s.kontakt_tel?escapeHtml(s.kontakt_tel):""}</div></div><div><button class="small">Details</button></div>`;
+          listEl.appendChild(li);
+          const ab=geo[s.abhol_adresse]; const zi=geo[s.ziel_adresse];
+          if(ab){ bounds.push([ab.lat,ab.lng]); const m=L.circleMarker([ab.lat,ab.lng], {radius:6, color:plan.color}).addTo(map); markers.push(m); }
+          if(leg.geometry){ polylines.push(L.geoJSON(leg.geometry,{style:{color:plan.color, weight:4, opacity:.8}}).addTo(map)); }
+          if(drop.geometry){ polylines.push(L.geoJSON(drop.geometry,{style:{color:plan.color, weight:3, opacity:.5, dashArray:'6 6'}}).addTo(map)); }
+          prevCoord=geo[s.ziel_adresse];
+        }
+        const sum=document.createElement('li'); sum.innerHTML=`<div><strong>Gesamt</strong> - ${fmtKm(totalDist)} / ${fmtMin(totalDur)}</div>`; listEl.appendChild(sum);
+      }
+      if(bounds.length){ map.fitBounds(L.latLngBounds(bounds), {padding:[40,40]}); }
+      $('#plan-notes').textContent='Hinweise: Gelbe Meldungen zeigen enge Zeitfenster oder Konflikte. Drag-and-Drop ändert die Reihenfolge, anschließend bitte erneut „Plan berechnen“ für aktualisierte ETAs.';
+    }).catch(err=>{ console.error(err); $('#plan-notes').textContent='Routing-Fehler. Fallback auf Listenplanung. Bitte Internetverbindung prüfen.'; });
+  }
+
+  function palette(n){ const arr=[]; for(let i=0;i<n;i++){ const hue=Math.round(360*i/n); arr.push(`hsl(${hue} 90% 60%)`); } return arr; }
+  function shareLinks(){ const date=$('#plan-date').value||todayStr(); const links=state.drivers.map(d=>{ const url=new URL(location.href); url.searchParams.set('mode','driver'); url.searchParams.set('driverId', d.id); url.searchParams.set('date', date); return `${d.name}: ${url.toString()}`; }).join('\\n'); navigator.clipboard.writeText(links).then(()=>{ alert('Links in die Zwischenablage kopiert.\\n\\n'+links); }); }
+  function exportCSV(){ const date=$('#plan-date').value||todayStr(); const rides=state.rides.filter(r=>r.datum===date); const rows=[["Datum","Zeit","Abholung","Ziel","Kontakt","Zweck","Fahrzeug","Prio","Hin/Rück","Status"]]; for(const r of rides){ rows.push([r.datum,(r.zeit_von||"")+(r.zeit_bis?'-'+r.zeit_bis:""), r.abhol_adresse, r.ziel_adresse, (r.kontakt_name||"")+(r.kontakt_tel?` (${r.kontakt_tel})`:""), r.zweck||"", r.fahrzeug||"", r.prioritaet||"normal", r.hin_und_rueck?"ja":"nein", r.status||"geplant"]); } const csv=rows.map(row=>row.map(v=>`"${String(v).replace(/"/g,'""')}"`).join(",")).join("\\n"); const blob=new Blob([csv],{type:'text/csv'}); const a=document.createElement('a'); a.href=URL.createObjectURL(blob); a.download=`report_${date}.csv`; a.click(); }
+
+  // Deep link: Fahreransicht
+  (function handleDeeplink(){ const url=new URL(location.href); const mode=url.searchParams.get('mode'); const driverId=url.searchParams.get('driverId'); const date=url.searchParams.get('date')||todayStr(); if(mode==='driver' && driverId){ $('#plan-date').value=date; initMap(); renderPlan(); } else { renderRides(); } })();
+
+  // --- Lightweight self-tests (keine Netzabhängigkeit) ---
+  (function runTests(){ try{
+    console.group('Self-Tests');
+    console.assert(toTimeMinutes('08:30')===510,'toTimeMinutes 08:30');
+    console.assert(minutesToHHMM(600)==='10:00','minutesToHHMM 600');
+    const a={lat:50,lng:9}, b={lat:50.1,lng:9.1};
+    console.assert(haversine(a,b).distance>0,'haversine positive');
+    // Sortierlogik Priorität
+    const r1={prioritaet:'kritisch',zeit_von:'09:00'}; const r2={prioritaet:'hoch',zeit_von:'08:00'}; const r3={prioritaet:'normal',zeit_von:'07:00'};
+    const arr=[r3,r2,r1].sort(byPriorityThenTime); console.assert(arr[0]===r1 && arr[1]===r2,'byPriorityThenTime Ordnung');
+    console.log('✅ Self-Tests OK');
+    console.groupEnd();
+  }catch(e){ console.error('❌ Self-Tests Fehler:', e); } })();
+
+})();

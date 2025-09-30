@@ -1,0 +1,117 @@
+{
+  "rides": [
+    {
+      "id": "ride_demo_1",
+      "datum": "2025-10-06",
+      "zeit_von": "09:00",
+      "zeit_bis": "10:00",
+      "abhol_adresse": "Zum Wolfsgraben 13, 36088 Hünfeld",
+      "ziel_adresse": "Fulda Bahnhof, Fulda",
+      "lat_lng_abhol": null,
+      "lat_lng_ziel": null,
+      "kontakt_name": "Herr Weber",
+      "kontakt_tel": "",
+      "zweck": "Abholung",
+      "fahrzeug": "",
+      "prioritaet": "hoch",
+      "hin_und_rueck": true,
+      "notiz": "",
+      "status": "geplant",
+      "wiederholung": ""
+    },
+    {
+      "id": "ride_demo_2",
+      "datum": "2025-10-06",
+      "zeit_von": "10:00",
+      "zeit_bis": "11:00",
+      "abhol_adresse": "Fuldaerstraße 8, 36088 Hünfeld",
+      "ziel_adresse": "Klinikum Fulda, Fulda",
+      "lat_lng_abhol": null,
+      "lat_lng_ziel": null,
+      "kontakt_name": "Frau König",
+      "kontakt_tel": "",
+      "zweck": "Werkstatt-Ersatz",
+      "fahrzeug": "",
+      "prioritaet": "normal",
+      "hin_und_rueck": true,
+      "notiz": "",
+      "status": "geplant",
+      "wiederholung": ""
+    },
+    {
+      "id": "ride_demo_3",
+      "datum": "2025-10-06",
+      "zeit_von": "11:00",
+      "zeit_bis": "12:30",
+      "abhol_adresse": "Kunde: Peters, Mackenrodtstr. 4, 36041 Fulda",
+      "ziel_adresse": "Zum Wolfsgraben 13, 36088 Hünfeld",
+      "lat_lng_abhol": null,
+      "lat_lng_ziel": null,
+      "kontakt_name": "Herr Peters",
+      "kontakt_tel": "",
+      "zweck": "Rückführung",
+      "fahrzeug": "",
+      "prioritaet": "kritisch",
+      "hin_und_rueck": false,
+      "notiz": "",
+      "status": "geplant",
+      "wiederholung": ""
+    },
+    {
+      "id": "ride_demo_4",
+      "datum": "2025-10-07",
+      "zeit_von": "09:30",
+      "zeit_bis": "10:30",
+      "abhol_adresse": "Eichenzell Bahnhof",
+      "ziel_adresse": "Fuldaerstraße 8, 36088 Hünfeld",
+      "lat_lng_abhol": null,
+      "lat_lng_ziel": null,
+      "kontakt_name": "Frau Lang",
+      "kontakt_tel": "",
+      "zweck": "Abholung",
+      "fahrzeug": "",
+      "prioritaet": "normal",
+      "hin_und_rueck": false,
+      "notiz": "",
+      "status": "geplant",
+      "wiederholung": ""
+    }
+  ],
+  "drivers": [
+    {
+      "id": "drv_demo_1",
+      "name": "Alex",
+      "start_adresse": "Zum Wolfsgraben 13, 36088 Hünfeld",
+      "lat_lng_start": null,
+      "arbeitszeit_von": "08:00",
+      "arbeitszeit_bis": "17:00",
+      "max_stunden": 8,
+      "pause_minuten": 30,
+      "fuehrerscheine": "B"
+    },
+    {
+      "id": "drv_demo_2",
+      "name": "Mia",
+      "start_adresse": "Fuldaerstraße 8, 36088 Hünfeld",
+      "lat_lng_start": null,
+      "arbeitszeit_von": "08:00",
+      "arbeitszeit_bis": "17:00",
+      "max_stunden": 8,
+      "pause_minuten": 30,
+      "fuehrerscheine": "B"
+    }
+  ],
+  "assignments": [],
+  "standorte": [
+    {
+      "name": "Hünfeld Wolfsgraben",
+      "adresse": "Zum Wolfsgraben 13, 36088 Hünfeld",
+      "lat_lng": null
+    },
+    {
+      "name": "Hünfeld Fuldaerstraße",
+      "adresse": "Fuldaerstraße 8, 36088 Hünfeld",
+      "lat_lng": null
+    }
+  ]
+}
