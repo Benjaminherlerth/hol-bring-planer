@@ -5,11 +5,30 @@
   const fmtKm = m => (m/1000).toFixed(1) + " km";
   const fmtMin = s => Math.round(s/60) + " min";
   const todayStr = () => new Date().toISOString().slice(0,10);
+  const weekdayFmt = new Intl.DateTimeFormat('de-DE', { weekday:'short' });
+  function formatDateWithWeekday(dateStr){
+    if(!dateStr) return '';
+    const dt=new Date(dateStr+"T00:00:00");
+    if(Number.isNaN(dt.getTime())) return dateStr;
+    const wd=weekdayFmt.format(dt);
+    return `${wd} ${dt.toLocaleDateString('de-DE')}`;
+  }
   function uid(prefix="id"){ return prefix + "_" + Math.random().toString(36).slice(2,9); }
+  function parseLatLng(value){
+    if(!value) return null;
+    if(typeof value==='object' && 'lat' in value && 'lng' in value) return value;
+    const parts=String(value).split(',');
+    if(parts.length!==2) return null;
+    const lat=parseFloat(parts[0]);
+    const lng=parseFloat(parts[1]);
+    if(Number.isNaN(lat)||Number.isNaN(lng)) return null;
+    return {lat,lng};
+  }
   function toTimeMinutes(hhmm){ if(!hhmm) return null; const [h,m] = hhmm.split(":").map(Number); return h*60 + m; }
   function minutesToHHMM(m){ m=((m%1440)+1440)%1440; const h=String(Math.floor(m/60)).padStart(2,'0'); const mi=String(m%60).padStart(2,'0'); return `${h}:${mi}`; }
   function escapeHtml(s){ return (s||"").replace(/[&<>\"']/g, m=>({"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;","'":"&#039;"}[m])); }
-  function haversine(a,b){ const R=6371000; const toRad=d=>d*Math.PI/180; const dLat=toRad(b.lat-a.lat); const dLon=toRad(b.lng-a.lng); const lat1=toRad(a.lat), lat2=toRad(b.lat); const x=Math.sin(dLat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2; const d=2*R*Math.asin(Math.sqrt(x)); return {distance:d, duration:d/(40000/3600)}; }
+  const AVG_SPEED_MPS=55*1000/3600;
+  function haversine(a,b){ const R=6371000; const toRad=d=>d*Math.PI/180; const dLat=toRad(b.lat-a.lat); const dLon=toRad(b.lng-a.lng); const lat1=toRad(a.lat), lat2=toRad(b.lat); const x=Math.sin(dLat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2; const d=2*R*Math.asin(Math.sqrt(x)); return {distance:d, duration:d/AVG_SPEED_MPS}; }
   function distanceMeters(a,b){ if(!a||!b) return 1e12; return haversine(a,b).distance; }
 
   const DB_KEY="hb_planer_v1"; const GEO_CACHE_KEY="hb_geocache_v1"; const CFG_KEY="hb_cfg_v1";
@@ -43,7 +62,7 @@
     ]};
   }
 
-  function showView(id){ $$('.view').forEach(v=>v.classList.remove('active')); $(id).classList.add('active'); }
+  function showView(id){ $$('.view').forEach(v=>v.classList.remove('active')); $(id).classList.add('active'); if(id==='#plan-view' && typeof map!=='undefined' && map){ setTimeout(()=>map.invalidateSize(), 150); } }
   $('#nav-home').addEventListener('click',()=>showView('#home-view'));
   $('#nav-rides').addEventListener('click',()=>{renderRides();showView('#rides-view')});
   $('#nav-drivers').addEventListener('click',()=>{renderDrivers();showView('#drivers-view')});
@@ -55,17 +74,129 @@
 
   // Rides
   const rideModal=$('#ride-modal'); const rideForm=$('#ride-form'); let currentRideId=null;
-  $('#btn-new-ride').addEventListener('click', ()=>{ currentRideId=null; rideForm.reset(); rideForm.elements['datum'].value=todayStr(); $('#ride-modal-title').textContent='Neue Fahrt'; rideModal.showModal(); });
-  rideForm.addEventListener('submit', (e)=>{ e.preventDefault(); const fd=new FormData(rideForm); const item=Object.fromEntries(fd.entries()); item.hin_und_rueck=fd.get('hin_und_rueck')==='on'; item.id=currentRideId||uid('ride'); item.lat_lng_abhol=item.lat_lng_abhol||null; item.lat_lng_ziel=item.lat_lng_ziel||null; item.status=item.status||'geplant'; if(currentRideId){ const idx=state.rides.findIndex(r=>r.id===currentRideId); state.rides[idx]={...state.rides[idx],...item}; } else { state.rides.push(item); } saveState(); rideModal.close(); renderRides(); });
-  function editRide(id){ const r=state.rides.find(x=>x.id===id); if(!r) return; currentRideId=id; $('#ride-modal-title').textContent='Fahrt bearbeiten'; for(const [k,v] of Object.entries(r)){ if(rideForm.elements[k]){ if(rideForm.elements[k].type==='checkbox'){ rideForm.elements[k].checked=!!v; } else { rideForm.elements[k].value=v||""; } } } rideModal.showModal(); }
+  $('#btn-new-ride').addEventListener('click', ()=>{
+    currentRideId=null;
+    rideForm.reset();
+    rideForm.elements['datum'].value=todayStr();
+    rideForm.elements['lat_lng_abhol'].value='';
+    rideForm.elements['lat_lng_ziel'].value='';
+    $('#ride-modal-title').textContent='Neue Fahrt';
+    rideModal.showModal();
+  });
+
+  async function ensureLatLng(item){
+    async function resolveField(addr, hiddenKey){
+      const parsed=parseLatLng(item[hiddenKey]);
+      if(parsed){
+        geocache[addr]=parsed;
+        saveGeo();
+        return parsed;
+      }
+      const geo=await geocode(addr);
+      if(geo){
+        item[hiddenKey]=`${geo.lat},${geo.lng}`;
+        geocache[addr]=geo;
+        saveGeo();
+        return geo;
+      }
+      return null;
+    }
+    await resolveField(item.abhol_adresse,'lat_lng_abhol');
+    await resolveField(item.ziel_adresse,'lat_lng_ziel');
+  }
+
+  rideForm.addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    const fd=new FormData(rideForm);
+    const item=Object.fromEntries(fd.entries());
+    item.hin_und_rueck=fd.get('hin_und_rueck')==='on';
+    item.id=currentRideId||uid('ride');
+    await ensureLatLng(item);
+    item.lat_lng_abhol=item.lat_lng_abhol||null;
+    item.lat_lng_ziel=item.lat_lng_ziel||null;
+    item.status=item.status||'geplant';
+    if(currentRideId){
+      const idx=state.rides.findIndex(r=>r.id===currentRideId);
+      state.rides[idx]={...state.rides[idx],...item};
+    } else {
+      state.rides.push(item);
+    }
+    saveState();
+    rideModal.close();
+    renderRides();
+  });
+  function editRide(id){ const r=state.rides.find(x=>x.id===id); if(!r) return; currentRideId=id; $('#ride-modal-title').textContent='Fahrt bearbeiten'; for(const [k,v] of Object.entries(r)){ if(!rideForm.elements[k]) continue; const el=rideForm.elements[k]; if(el.type==='checkbox'){ el.checked=!!v; } else if(el.type==='hidden'){ const parsed=parseLatLng(v); el.value=parsed?`${parsed.lat},${parsed.lng}`:(v||""); } else { el.value=v||""; } } rideModal.showModal(); }
   function delRide(id){ if(!confirm('Fahrt wirklich löschen?')) return; state.rides=state.rides.filter(r=>r.id!==id); saveState(); renderRides(); }
   $('#ride-search').addEventListener('input', renderRides); $('#ride-date-filter').addEventListener('change', renderRides); $('#ride-status-filter').addEventListener('change', renderRides); $('#ride-location-filter').addEventListener('change', renderRides);
+
+  const suggestionCache=new Map();
+  function debounce(fn, wait=250){ let t; return (...args)=>{ clearTimeout(t); t=setTimeout(()=>fn.apply(null,args), wait); }; }
+
+  async function fetchSuggestions(query){
+    const key=query.trim().toLowerCase();
+    if(key.length<3) return [];
+    if(suggestionCache.has(key)) return suggestionCache.get(key);
+    const url=`https://nominatim.openstreetmap.org/search?format=json&q=${encodeURIComponent(query)}&addressdetails=0&limit=5`;
+    try{
+      const r=await fetch(url,{headers:{'Accept-Language':'de'}});
+      if(!r.ok) throw new Error('Suggestion request failed');
+      const data=await r.json();
+      const list=data.map(it=>({label:it.display_name, lat:parseFloat(it.lat), lng:parseFloat(it.lon)}));
+      suggestionCache.set(key,list);
+      return list;
+    }catch(e){
+      console.warn('Autocomplete Fehler', e);
+      return [];
+    }
+  }
+
+  function attachAddressAutocomplete(input, hiddenField){
+    if(!input||!hiddenField) return;
+    const listId=input.getAttribute('list');
+    if(!listId) return;
+    const datalist=document.getElementById(listId);
+    if(!datalist) return;
+    const update=debounce(async ()=>{
+      const q=input.value.trim();
+      hiddenField.value='';
+      if(q.length<3){ datalist.innerHTML=''; return; }
+      const suggestions=await fetchSuggestions(q);
+      datalist.innerHTML='';
+      suggestions.forEach(s=>{
+        if(Number.isNaN(s.lat)||Number.isNaN(s.lng)) return;
+        const opt=document.createElement('option');
+        opt.value=s.label;
+        opt.dataset.lat=s.lat;
+        opt.dataset.lng=s.lng;
+        datalist.appendChild(opt);
+      });
+    }, 350);
+
+    function applySelection(){
+      const val=input.value.trim();
+      const opt=Array.from(datalist.options).find(o=>o.value===val);
+      if(opt && opt.dataset.lat){
+        hiddenField.value=`${opt.dataset.lat},${opt.dataset.lng}`;
+        geocache[val]={lat:parseFloat(opt.dataset.lat), lng:parseFloat(opt.dataset.lng)};
+        saveGeo();
+      } else if(!val){
+        hiddenField.value='';
+      }
+    }
+
+    input.addEventListener('input', update);
+    input.addEventListener('change', applySelection);
+    input.addEventListener('blur', applySelection);
+  }
+
+  attachAddressAutocomplete(rideForm.elements['abhol_adresse'], rideForm.elements['lat_lng_abhol']);
+  attachAddressAutocomplete(rideForm.elements['ziel_adresse'], rideForm.elements['lat_lng_ziel']);
   $('#btn-import').addEventListener('click', async ()=>{ const input=document.createElement('input'); input.type='file'; input.accept='.json,application/json'; input.onchange=async()=>{ const file=input.files[0]; if(!file) return; const text=await file.text(); try{ const data=JSON.parse(text); if(data.rides && data.drivers){ state=data; saveState(); alert('Import erfolgreich.'); renderRides(); } else { alert('Ungültiges JSON.'); } }catch(e){ alert('Fehler beim Import: '+e.message); } }; input.click(); });
   $('#btn-export').addEventListener('click', ()=>{ const blob=new Blob([JSON.stringify(state,null,2)],{type:'application/json'}); const url=URL.createObjectURL(blob); const a=document.createElement('a'); a.href=url; a.download='data-export.json'; a.click(); URL.revokeObjectURL(url); });
 
   function renderRides(){ const tbody=$('#rides-table tbody'); const q=($('#ride-search').value||"").toLowerCase(); const dateFilter=$('#ride-date-filter').value; const statusFilter=$('#ride-status-filter').value; const locFilter=$('#ride-location-filter').value; let list=state.rides.slice().sort((a,b)=>(a.datum||"").localeCompare(b.datum)||(a.zeit_von||"").localeCompare(b.zeit_von||"")); if(q){ list=list.filter(r=>[r.abhol_adresse,r.ziel_adresse,r.kontakt_name,r.fahrzeug,r.zweck].join(" ").toLowerCase().includes(q)); } if(dateFilter) list=list.filter(r=>r.datum===dateFilter); if(statusFilter) list=list.filter(r=>r.status===statusFilter); if(locFilter){ if(locFilter.includes("Wolfsgraben")){ list=list.filter(r=>(r.abhol_adresse||"").includes("Wolfsgraben")||(r.ziel_adresse||"").includes("Wolfsgraben")); } else if(locFilter.includes("Fuldaerstraße")){ list=list.filter(r=>(r.abhol_adresse||"").includes("Fuldaerstraße")||(r.ziel_adresse||"").includes("Fuldaerstraße")); } else { list=list.filter(r=>!((r.abhol_adresse||"").includes("Hünfeld")&&(r.ziel_adresse||"").includes("Hünfeld"))); } }
     tbody.innerHTML=""; for(const r of list){ const tr=document.createElement('tr'); tr.innerHTML=`
-        <td>${r.datum||""}</td>
+        <td>${formatDateWithWeekday(r.datum)}</td>
         <td>${(r.zeit_von||"")}${r.zeit_bis?"-"+r.zeit_bis:""}</td>
         <td>${escapeHtml(r.abhol_adresse||"")}</td>
         <td>${escapeHtml(r.ziel_adresse||"")}</td>
@@ -84,8 +215,24 @@
 
   // Drivers
   const driverModal=$('#driver-modal'); const driverForm=$('#driver-form'); let currentDriverId=null;
+  attachAddressAutocomplete(driverForm.elements['start_adresse'], driverForm.elements['lat_lng_start']);
   $('#btn-new-driver').addEventListener('click', ()=>{ currentDriverId=null; driverForm.reset(); driverModal.showModal(); });
-  driverForm.addEventListener('submit', (e)=>{ e.preventDefault(); const fd=new FormData(driverForm); const d=Object.fromEntries(fd.entries()); d.id=currentDriverId||uid('drv'); d.max_stunden=Number(d.max_stunden||8); d.pause_minuten=Number(d.pause_minuten||30); if(currentDriverId){ const idx=state.drivers.findIndex(x=>x.id===currentDriverId); state.drivers[idx]={...state.drivers[idx],...d}; } else { state.drivers.push(d); } saveState(); driverModal.close(); renderDrivers(); });
+  async function ensureDriverLatLng(driver){
+    const parsed=parseLatLng(driver.lat_lng_start);
+    if(parsed){
+      geocache[driver.start_adresse]=parsed;
+      saveGeo();
+      return;
+    }
+    const geo=await geocode(driver.start_adresse);
+    if(geo){
+      driver.lat_lng_start=`${geo.lat},${geo.lng}`;
+      geocache[driver.start_adresse]=geo;
+      saveGeo();
+    }
+  }
+
+  driverForm.addEventListener('submit', async (e)=>{ e.preventDefault(); const fd=new FormData(driverForm); const d=Object.fromEntries(fd.entries()); d.id=currentDriverId||uid('drv'); d.max_stunden=Number(d.max_stunden||8); d.pause_minuten=Number(d.pause_minuten||30); await ensureDriverLatLng(d); if(currentDriverId){ const idx=state.drivers.findIndex(x=>x.id===currentDriverId); state.drivers[idx]={...state.drivers[idx],...d}; } else { state.drivers.push(d); } saveState(); driverModal.close(); renderDrivers(); });
   function renderDrivers(){ const tbody=$('#drivers-table tbody'); tbody.innerHTML=""; for(const d of state.drivers){ const tr=document.createElement('tr'); tr.innerHTML=`
         <td>${escapeHtml(d.name)}</td>
         <td>${escapeHtml(d.start_adresse||"")}</td>
@@ -99,7 +246,7 @@
         </td>`; tbody.appendChild(tr); }
     tbody.querySelectorAll('button.edit').forEach(btn=>btn.addEventListener('click',()=>editDriver(btn.dataset.id)));
     tbody.querySelectorAll('button.del').forEach(btn=>btn.addEventListener('click',()=>delDriver(btn.dataset.id))); }
-  function editDriver(id){ const d=state.drivers.find(x=>x.id===id); if(!d) return; currentDriverId=id; for(const [k,v] of Object.entries(d)){ if(driverForm.elements[k]) driverForm.elements[k].value=v||""; } driverModal.showModal(); }
+  function editDriver(id){ const d=state.drivers.find(x=>x.id===id); if(!d) return; currentDriverId=id; for(const [k,v] of Object.entries(d)){ if(!driverForm.elements[k]) continue; const el=driverForm.elements[k]; if(el.type==='hidden'){ const parsed=parseLatLng(v); el.value=parsed?`${parsed.lat},${parsed.lng}`:(v||""); } else { el.value=v||""; } } driverModal.showModal(); }
   function delDriver(id){ if(!confirm('Fahrer wirklich löschen?')) return; state.drivers=state.drivers.filter(x=>x.id!==id); saveState(); renderDrivers(); }
 
   // Planning
@@ -175,17 +322,43 @@
     clearMap();
     const colors=palette(state.drivers.length);
     let rides=state.rides.filter(r=>r.datum===date && r.status!=='erledigt');
-    const expanded=[]; for(const r of rides){ expanded.push({...r,_segment:'HIN'}); if(r.hin_und_rueck){ expanded.push({...r,id:r.id+'_RET',abhol_adresse:r.ziel_adresse,ziel_adresse:r.abhol_adresse,_segment:'RUECK'}); } }
+    const expanded=[]; for(const r of rides){
+      const parsedAb=parseLatLng(r.lat_lng_abhol);
+      if(parsedAb) geocache[r.abhol_adresse]=parsedAb;
+      const parsedZi=parseLatLng(r.lat_lng_ziel);
+      if(parsedZi) geocache[r.ziel_adresse]=parsedZi;
+      expanded.push({...r,_segment:'HIN'});
+      if(r.hin_und_rueck){
+        expanded.push({...r,id:r.id+'_RET',abhol_adresse:r.ziel_adresse,ziel_adresse:r.abhol_adresse,_segment:'RUECK'});
+      }
+    }
     rides=expanded;
     const addrs=new Set(); for(const r of rides){ addrs.add(r.abhol_adresse); addrs.add(r.ziel_adresse); }
-    state.drivers.forEach(d=>{ if(d.start_adresse) addrs.add(d.start_adresse) });
+    state.drivers.forEach(d=>{ const parsed=parseLatLng(d.lat_lng_start); if(parsed) geocache[d.start_adresse]=parsed; if(d.start_adresse) addrs.add(d.start_adresse); });
+    saveGeo();
     const addrList=Array.from(addrs).filter(Boolean);
 
     geocodeBatch(addrList).then(async geo=>{
-      const driverPlans={}; state.drivers.forEach((d,i)=>{ driverPlans[d.id]={driver:d,color:colors[i],stops:[]}; });
+      const driverPlans={};
+      state.drivers.forEach((d,i)=>{
+        driverPlans[d.id]={driver:d,color:colors[i],stops:[],cursor:geocache[d.start_adresse]||geo[d.start_adresse]||null};
+      });
       for(const r of rides.sort(byPriorityThenTime)){
-        const candidates=state.drivers.map(d=>{ const start=geocache[d.start_adresse]||geo[d.start_adresse]; const from=geocache[r.abhol_adresse]||geo[r.abhol_adresse]; const startCoord=start||from; const metric=(startCoord&&from)?distanceMeters(startCoord,from):1e12; return {d,metric}; }).sort((a,b)=>a.metric-b.metric);
-        const chosen=candidates[0]?.d||state.drivers[0]; driverPlans[chosen.id].stops.push(r);
+        let bestDriver=null, bestCost=Infinity;
+        const from=geocache[r.abhol_adresse]||geo[r.abhol_adresse];
+        const to=geocache[r.ziel_adresse]||geo[r.ziel_adresse];
+        for(const plan of Object.values(driverPlans)){
+          const startCoord=plan.cursor || geocache[plan.driver.start_adresse] || geo[plan.driver.start_adresse] || from || null;
+          let cost=0;
+          if(startCoord && from){ cost+=distanceMeters(startCoord,from); }
+          else { cost+=5e5; }
+          if(from && to){ cost+=distanceMeters(from,to); }
+          else { cost+=5e5; }
+          if(cost<bestCost){ bestCost=cost; bestDriver=plan; }
+        }
+        const target=bestDriver||Object.values(driverPlans)[0];
+        target.stops.push(r);
+        target.cursor=to||from||target.cursor;
       }
 
       const bounds=[];
